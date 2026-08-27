@@ -1604,6 +1604,9 @@ body.no-anim *::after {
   <!-- 页面模块 -->
                       
   
+
+
+                                        <script></script>
 <script>
 
 /* ========== js/bean-art.js ========== */
@@ -2966,6 +2969,19 @@ const BeanData = {
       classId, studentId, studentName, item, change, note
     });
     this.save(); // 自动持久化
+  },
+
+  // 清空学生积分（归零 + 清空对应流水）
+  clearScores(classId) {
+    if (classId) {
+      const students = this.students[classId];
+      if (students) students.forEach(s => { s.score = 0; });
+      this.scoreLog = this.scoreLog.filter(l => l.classId !== classId);
+    } else {
+      Object.values(this.students).forEach(list => list.forEach(s => { s.score = 0; }));
+      this.scoreLog = [];
+    }
+    this.save();
   },
 };
 
@@ -5863,6 +5879,7 @@ const PageScore = {
         <div style="display:flex;gap:8px">
           <button class="btn btn-sm" onclick="PageScore.showCustom()">${BeanIcons.settings} 自定义规则</button>
           <button class="btn btn-yellow btn-sm" onclick="BeanUtil.toast('积分报表已导出～')">${BeanIcons.download} 导出报表</button>
+          <button class="btn btn-sm" style="background:var(--warm-orange-light);border-color:var(--warm-orange);color:#B07028" onclick="PageScore.showClear()">${BeanIcons.trash} 清空积分</button>
         </div>
       </div>
 
@@ -5992,6 +6009,32 @@ const PageScore = {
 
     // 刷新页面
     setTimeout(() => Router.navigate('score'), 1200);
+  },
+
+  showClear() {
+    const classId = BeanData.state.currentClass;
+    BeanUtil.modal(`
+      <h3 style="color:var(--bean-red-deep);margin-bottom:4px">🧹 清空积分</h3>
+      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:14px;line-height:1.7">
+        把学生课堂积分<b>全部归零</b>，并清空加减分流水。<br>此操作<b>不可撤销</b>，请选择范围：
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button class="btn btn-sm" style="justify-content:flex-start" onclick="PageScore.doClear('${classId}')">仅清空「${BeanData.getClassName(classId)}」</button>
+        <button class="btn btn-sm" style="justify-content:flex-start;background:var(--warm-orange-light);border-color:var(--warm-orange);color:#B07028" onclick="PageScore.doClear(null)">清空全部班级</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button class="btn" onclick="BeanUtil.closeModal()">取消</button>
+      </div>
+    `, { width: '420px' });
+  },
+
+  doClear(classId) {
+    const scope = classId ? '「' + BeanData.getClassName(classId) + '」' : '全部班级';
+    if (!window.confirm('确定清空' + scope + '的积分吗？\n所有学生分数将归零，流水记录清空，此操作不可撤销。')) return;
+    BeanData.clearScores(classId);
+    BeanUtil.closeModal();
+    BeanUtil.savedToast((classId ? '本班' : '全部') + '积分已清空～');
+    Router.navigate('score');
   },
 
   showScoreAnim(type, name, change) {
@@ -7562,6 +7605,7 @@ const PageFiles = {
         ⚠️ 会<b>覆盖</b>本机当前全部数据。
       </div>
       <textarea class="textarea" id="snapPaste" style="min-height:160px;font-size:11px;font-family:monospace;line-height:1.5" placeholder='粘贴快照文本 / 完整备份内容到这里……（以 { 开头的 JSON 文本）'></textarea>
+      <div style="margin-top:8px;font-size:11px;color:var(--text-secondary)">📎 也可直接选择备份文件：<input type="file" id="snapFile" accept=".json,application/json" onchange="PageFiles.onSnapFile(this)" style="font-size:11px"></div>
       <div style="display:flex;gap:8px;margin-top:12px">
         <button class="btn btn-primary" style="flex:1" onclick="PageFiles.doSnapshotImport()">${BeanIcons.check} 恢复数据</button>
         <button class="btn" onclick="BeanUtil.closeModal()">取消</button>
@@ -7596,6 +7640,19 @@ const PageFiles = {
     } catch (e) {
       BeanUtil.toast('恢复失败：' + (e.message || '数据格式错误'), 'warn');
     }
+  },
+
+  onSnapFile(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const ta = document.getElementById('snapPaste');
+      if (ta) ta.value = reader.result;
+      BeanUtil.toast('文件已读取，点「恢复数据」导入～');
+    };
+    reader.onerror = () => BeanUtil.toast('文件读取失败', 'warn');
+    reader.readAsText(file);
   },
 
   /** 方式⑤：登记本地素材 */
@@ -7803,16 +7860,41 @@ const PageFiles = {
       const count = meta._full ? meta._full.count : 0;
       const sizeMB = (new Blob([json]).size / 1024 / 1024).toFixed(1);
       const dateStr = new Date().toISOString().slice(0, 10);
-      const ok = BeanFiles.downloadText('红小豆工作台-完整备份-' + dateStr + '.json', json);
+      const fileName = '红小豆工作台-完整备份-' + dateStr + '.json';
+      const ok = BeanFiles.downloadText(fileName, json);
       if (ok) {
         BeanUtil.closeModal();
-        BeanUtil.savedToast('完整备份已下载（含 ' + count + ' 个文件，共 ' + sizeMB + 'MB）～用微信/AirDrop/U盘传到另一台设备，再「快照/完整备份导入」即可');
+        const blob = new Blob([json], { type: 'application/json' });
+        const file = new File([blob], fileName, { type: 'application/json' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          this._shareFile = file;
+          BeanUtil.modal(`
+            <h3 style="color:var(--bean-red-deep);margin-bottom:4px">📤 备份已生成</h3>
+            <div style="font-size:12px;color:var(--text-secondary);margin-bottom:14px;line-height:1.7">
+              完整备份已下载（含 ${count} 个文件，共 ${sizeMB}MB）。<br>
+              点「分享到微信」直接发给另一台设备；对方收到后用「我的文件库 → 快照/完整备份导入 → 选择文件」恢复。
+            </div>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-primary" style="flex:1" onclick="PageFiles._doShare()">📤 分享到微信</button>
+              <button class="btn" onclick="BeanUtil.closeModal()">关闭</button>
+            </div>
+          `, { width: '440px' });
+        } else {
+          BeanUtil.savedToast('完整备份已下载（含 ' + count + ' 个文件，共 ' + sizeMB + 'MB）～用微信/网盘/U盘传到另一台设备，再「快照/完整备份导入」即可');
+        }
       } else {
         BeanUtil.toast('下载被拦截（文件约 ' + sizeMB + 'MB），请在弹窗权限中允许下载后重试', 'warn');
       }
     } catch (e) {
       BeanUtil.toast('完整备份打包失败：' + (e.message || '请重试'), 'warn');
     }
+  },
+
+  async _doShare() {
+    if (this._shareFile && navigator.canShare) {
+      try { await navigator.share({ files: [this._shareFile], title: '红小豆工作台备份' }); } catch (e) { /* 用户取消分享 */ }
+    }
+    BeanUtil.closeModal();
   },
 
   /** 业务数据导出（Markdown / 表格文本） */
@@ -8797,65 +8879,7 @@ const PageSettings = {
   init() {}
 };
 
-// 初始化
-    (function() {
-      // ★ 第一步：恢复紫薇老师上次的数据（localStorage 持久化，绝不自动清除）
-      const restored = BeanData.init();
-      if (restored) {
-        console.log('[红小豆工作台] 已恢复上次保存的数据');
-      }
 
-      // 侧边栏
-      Sidebar.init();
-
-      // 日期显示
-      const now = new Date();
-      const dateStr = now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
-      document.getElementById('topbarDate').textContent = dateStr;
-
-      // 顶栏返回按钮图标
-      document.getElementById('topbarBack').innerHTML = BeanIcons.chevronLeft;
-
-      // ★ 数据自动保存兜底机制：
-      // 1. 关闭/刷新页面前立即保存
-      window.addEventListener('beforeunload', () => BeanData.save(true));
-      // 2. 每 30 秒定时保存
-      setInterval(() => BeanData.save(), 30000);
-      // 3. 页面切到后台时保存（visibilitychange）
-      document.addEventListener('visibilitychange', () => {
-        if (document.hidden) BeanData.save(true);
-      });
-
-      // 键盘快捷键：Alt+← 返回上一页；/ 快速聚焦功能搜索
-      document.addEventListener('keydown', (e) => {
-        if (e.altKey && e.key === 'ArrowLeft') {
-          e.preventDefault();
-          Router.back();
-        }
-        // "/" 聚焦搜索框（输入框内不触发）
-        if (e.key === '/' && !e.altKey && !e.ctrlKey && !e.metaKey) {
-          const active = document.activeElement;
-          const isTyping = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable);
-          if (!isTyping) {
-            e.preventDefault();
-            const searchInput = document.getElementById('menuSearchInput');
-            if (searchInput) searchInput.focus();
-          }
-        }
-      });
-
-      // ★ 第二步：应用布局偏好（设置页可修改，自动保存）
-      const prefs = BeanData.settings || {};
-      if (prefs.cardRadius) {
-        document.documentElement.style.setProperty('--card-radius', parseInt(prefs.cardRadius) + 'px');
-      }
-      if (prefs.showPattern === false) document.body.classList.add('no-pattern');
-      if (prefs.showAnim === false) document.body.classList.add('no-anim');
-
-      // 默认路由到首页（可在设置页改为"今日工作台"）
-      Router.navigate(prefs.defaultHome === 'today' ? 'today' : 'home');
-    })();
-  
 </script>
 </body>
 </html>
