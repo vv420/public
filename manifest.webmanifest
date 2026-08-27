@@ -1,0 +1,23 @@
+{
+  "name": "红小豆工作台",
+  "short_name": "红小豆",
+  "description": "初中音乐老师专属工作台 · 课表/座位/积分/教案/文件 · 请吃红小豆吧！主题",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FFF9F2",
+  "theme_color": "#D4626A",
+  "categories": ["education", "productivity", "lifestyle"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "今日工作台", "url": "./#today", "description": "打开今日课表与课件" },
+    { "name": "我的文件库", "url": "./#files", "description": "打开文件库与云同步" }
+  ]
+}
