@@ -1606,7 +1606,7 @@ body.no-anim *::after {
   
 
 
-                                        <script></script>
+                                          
 <script>
 
 /* ========== js/bean-art.js ========== */
@@ -2981,6 +2981,17 @@ const BeanData = {
       Object.values(this.students).forEach(list => list.forEach(s => { s.score = 0; }));
       this.scoreLog = [];
     }
+    this.save();
+  },
+
+  // 清零单个学生积分（归零 + 清空该学生流水）
+  clearStudentScore(classId, studentId) {
+    const students = this.students[classId];
+    if (students) {
+      const s = students.find(st => st.id === studentId);
+      if (s) s.score = 0;
+    }
+    this.scoreLog = this.scoreLog.filter(l => !(l.classId === classId && l.studentId === studentId));
     this.save();
   },
 };
@@ -5883,10 +5894,13 @@ const PageScore = {
         </div>
       </div>
 
-      <!-- 班级选择 -->
-      <div style="display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap">
+      <!-- 班级选择（每个班旁带「清空本班」） -->
+      <div style="display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap;align-items:center">
         ${BeanData.classes.map(c => `
-          <button class="btn btn-sm ${c.id === classId ? 'btn-primary' : ''}" onclick="BeanData.state.currentClass='${c.id}';Router.navigate('score')">${c.name}</button>
+          <div style="display:flex;align-items:center;background:${c.id===classId?'var(--bean-red-light)':'var(--cream-bg)'};border-radius:10px;overflow:hidden">
+            <button class="btn btn-sm ${c.id === classId ? 'btn-primary' : ''}" style="border-radius:10px 0 0 10px;border:none" onclick="BeanData.state.currentClass='${c.id}';Router.navigate('score')">${c.name}</button>
+            <button class="btn btn-sm" style="border-radius:0 10px 10px 0;border:none;border-left:1px solid rgba(0,0,0,.06);padding:6px 9px" title="清空「${c.name}」积分" onclick="PageScore.clearClass('${c.id}','${c.name}')">🧹</button>
+          </div>
         `).join('')}
       </div>
 
@@ -5958,6 +5972,7 @@ const PageScore = {
                 <div style="flex:1;font-size:13px;font-weight:600">${s.name}</div>
                 ${s.talent ? BeanUtil.tag('特长', 'yellow') : ''}
                 <div style="font-weight:800;color:var(--bean-red-deep);font-size:16px">${s.score}</div>
+                <button class="btn btn-sm btn-icon" style="background:var(--warm-orange-light);border-color:var(--warm-orange);color:#B07028;margin-left:6px" title="清零该学生" onclick="PageScore.clearStudent('${s.id}','${s.name}')">清零</button>
               </div>
             `).join('')}
           </div>
@@ -6034,6 +6049,23 @@ const PageScore = {
     BeanData.clearScores(classId);
     BeanUtil.closeModal();
     BeanUtil.savedToast((classId ? '本班' : '全部') + '积分已清空～');
+    Router.navigate('score');
+  },
+
+  /** 清空某个班级的积分（班级 tab 旁的 🧹 按钮） */
+  clearClass(classId, className) {
+    if (!window.confirm('确定清空「' + className + '」所有学生的积分吗？\n所有分数将归零、对应流水清空，此操作不可撤销。')) return;
+    BeanData.clearScores(classId);
+    BeanUtil.savedToast('「' + className + '」积分已清空～');
+    Router.navigate('score');
+  },
+
+  /** 把单个学生分数归零（积分排行每行「清零」按钮） */
+  clearStudent(studentId, studentName) {
+    const classId = BeanData.state.currentClass;
+    if (!window.confirm('确定把「' + studentName + '」的分数归零吗？\n对应流水记录也会清空，此操作不可撤销。')) return;
+    BeanData.clearStudentScore(classId, studentId);
+    BeanUtil.savedToast(studentName + ' 的分数已清零～');
     Router.navigate('score');
   },
 
@@ -8879,7 +8911,19 @@ const PageSettings = {
   init() {}
 };
 
-
+// ===== 应用启动引导 =====
+    (function () {
+      try {
+        BeanData.init();
+        Sidebar.init();
+        Router.navigate(BeanData.state.currentView || 'home');
+      } catch (e) {
+        console.error('[红小豆工作台] 启动失败:', e);
+        const box = document.querySelector('.page-container');
+        if (box) box.innerHTML = '<div style="padding:40px;text-align:center;color:#B07028">启动失败，请刷新重试～</div>';
+      }
+    })();
+  
 </script>
 </body>
 </html>
