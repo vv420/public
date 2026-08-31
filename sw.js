@@ -1,7 +1,7 @@
 // 红小豆工作台 Service Worker
 // 离线优先 + 韧性预缓存（文件缺失不阻塞安装）
 // 缓存名带版本号：升级图标/资源时务必 +1，否则旧 PNG 会继续被命中。
-const CACHE = 'redbean-v2';
+const CACHE = 'redbean-v3';
 const PRECACHE = [
   './',
   './工作台.html',

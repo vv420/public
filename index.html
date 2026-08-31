@@ -1063,6 +1063,7 @@ body::before {
 .tag-purple { background: var(--taro-purple-light); color: #6B5B8C; border-color: var(--taro-purple); }
 .tag-mint { background: var(--mint-green-light); color: #4A8060; border-color: var(--mint-green); }
 .tag-orange { background: var(--warm-orange-light); color: #B07028; border-color: var(--warm-orange); }
+.tag-gray { background: var(--cream-bg); color: var(--text-tertiary); border-color: var(--stroke-light); }
 
 /* ---- 表格 ---- */
 .data-table {
@@ -1553,6 +1554,20 @@ body.no-anim *::after {
 .seat-source { opacity: 0.35; }
 .seat-dragging { box-shadow: 0 12px 32px rgba(0,0,0,0.28); transform: rotate(-3deg); background: white; border-radius: 14px; border: 2px solid var(--bean-red); }
 
+/* ===== 待办滑动删除 ===== */
+.todo-swipe { position: relative; overflow: hidden; border-radius: 10px; touch-action: pan-y; }
+.todo-swipe-body { position: relative; z-index: 1; transition: transform 0.22s var(--ease-bounce, ease); will-change: transform; }
+.todo-swipe-body.dragging { transition: none; }
+.todo-swipe-del {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 78px;
+  border: none; background: var(--warm-orange); color: #fff;
+  font-size: 12px; font-weight: 700; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-family: inherit;
+}
+.todo-swipe-del:active { background: var(--bean-red); }
+.todo-swipe-del-icon { font-size: 16px; line-height: 1; }
+
 </style>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><ellipse cx='50' cy='55' rx='38' ry='36' fill='%23D4626A' stroke='%233A2A2A' stroke-width='3'/><ellipse cx='38' cy='42' rx='5' ry='7' fill='%233A2A2A'/><ellipse cx='62' cy='42' rx='5' ry='7' fill='%233A2A2A'/><path d='M42 60 Q50 66 58 60' stroke='%233A2A2A' stroke-width='2.5' fill='none' stroke-linecap='round'/></svg>">
 
@@ -1999,13 +2014,101 @@ if (typeof window !== 'undefined') {
 
 const STORAGE_KEY = 'ziweiBeanWorkbench_v2';
 
+// 默认作息 + 课表（王紫薇老师 · 本校区-初中2年级 · 初二音乐）
+// 自 2026 年 9 月 1 日起执行新作息：上午 4 节、下午 4 节，3 次眼保健操
+const DEFAULT_SCHEDULE = {
+  v: 3, // 作息+课表版本号：改动作息或默认课表时 +1，旧数据会自动升级
+  // 8 节正式课（眼保健操不占行，仅作课间提示）
+  periods: [
+    { id: 1, name: '第一节', time: '08:00-08:45' },
+    { id: 2, name: '第二节', time: '09:00-09:45' },
+    { id: 3, name: '第三节', time: '10:15-11:00' },
+    { id: 4, name: '第四节', time: '11:15-12:00' },
+    { id: 5, name: '第五节', time: '14:00-14:45' },
+    { id: 6, name: '第六节', time: '15:00-15:45' },
+    { id: 7, name: '第七节', time: '16:00-16:45' },
+    { id: 8, name: '第八节', time: '17:00-17:45' },
+  ],
+  days: ['周一', '周二', '周三', '周四', '周五'],
+  // 课间眼保健操（仅作作息提示，不进 grid）
+  breaks: [
+    { time: '09:45-10:15', label: '眼保健操 · 上午' },
+    { time: '11:00-11:05', label: '眼保健操 · 上午第二次' },
+    { time: '15:45-15:50', label: '眼保健操 · 下午' },
+  ],
+  // 王紫薇老师本周课表
+  // 周二：2 节教研组会、3 节集备、下午(5-8节)教研室值班
+  // 周三：3 节初二5班、4 节初二2班、7-8 节合唱
+  // 周四：上午(1-4节)教研室值班、7-8 节合唱
+  // 周五：5 节初二1班、6 节初二3班
+  grid: {
+    // 周二（1-2 节教研组会、3 节集备、下午 5-8 节教研室值班）
+    '2_1': { class: '教研组会', subject: '教研组会', type: 'club', room: '教研室', note: '' },
+    '2_2': { class: '教研组会', subject: '教研组会', type: 'club', room: '教研室', note: '' },
+    '2_3': { class: '集备', subject: '集体备课', type: 'club', room: '教研室', note: '' },
+    '2_5': { class: '教研室值班', subject: '教研室值班', type: 'club', room: '教研室', note: '' },
+    '2_6': { class: '教研室值班', subject: '教研室值班', type: 'club', room: '教研室', note: '' },
+    '2_7': { class: '教研室值班', subject: '教研室值班', type: 'club', room: '教研室', note: '' },
+    '2_8': { class: '教研室值班', subject: '教研室值班', type: 'club', room: '教研室', note: '' },
+    // 周三
+    '3_3': { class: '初二5班', subject: '初二5班音乐课', type: 'regular', room: '音乐教室', note: '' },
+    '3_4': { class: '初二2班', subject: '初二2班音乐课', type: 'regular', room: '音乐教室', note: '' },
+    '3_7': { class: '合唱', subject: '合唱排练', type: 'club', room: '合唱排练厅', note: '' },
+    '3_8': { class: '合唱', subject: '合唱排练', type: 'club', room: '合唱排练厅', note: '' },
+    // 周四（上午 1-4 节值班，5-6 节音乐课，7-8 节合唱）
+    '4_1': { class: '教研室值班', subject: '教研室值班', type: 'club', room: '教研室', note: '' },
+    '4_2': { class: '教研室值班', subject: '教研室值班', type: 'club', room: '教研室', note: '' },
+    '4_3': { class: '教研室值班', subject: '教研室值班', type: 'club', room: '教研室', note: '' },
+    '4_4': { class: '教研室值班', subject: '教研室值班', type: 'club', room: '教研室', note: '' },
+    '4_5': { class: '初二4班', subject: '初二4班音乐课', type: 'regular', room: '音乐教室', note: '' },
+    '4_6': { class: '初二6班', subject: '初二6班音乐课', type: 'regular', room: '音乐教室', note: '' },
+    '4_7': { class: '合唱', subject: '合唱排练', type: 'club', room: '合唱排练厅', note: '' },
+    '4_8': { class: '合唱', subject: '合唱排练', type: 'club', room: '合唱排练厅', note: '' },
+    // 周五
+    '5_5': { class: '初二1班', subject: '初二1班音乐课', type: 'regular', room: '音乐教室', note: '' },
+    '5_6': { class: '初二3班', subject: '初二3班音乐课', type: 'regular', room: '音乐教室', note: '' },
+  },
+};
+// 当前课表版本号（与 DEFAULT_SCHEDULE.v 保持一致）
+const SCHEDULE_VERSION_TAG = DEFAULT_SCHEDULE.v;
+
+// ===== 学校工作日历（2026-2027 学年第一学期）=====
+// 依据学校下发校历：准备周 8/24(周一) 起，第 1 周 8/31 正式上课，
+// 共 22 个教学周，至 2027/1/31(周日) 结束放寒假。
+const SCHOOL_CALENDAR = {
+  id: '2026-2027-1',
+  name: '2026-2027学年第一学期',
+  prepStart: '2026-08-24',  // 准备周（周一）
+  week1Start: '2026-08-31', // 第 1 周（周一）
+  end: '2027-01-31',        // 第 22 周周日 = 学期结束
+  totalWeeks: 22,
+  // 节假日 / 二十四节气 / 重要节点（键为 MM-DD）
+  // type: holiday=法定节日 | festival=纪念日 | term=二十四节气
+  events: {
+    '09-10': { label: '教师节', type: 'festival' },
+    '09-23': { label: '秋分',   type: 'term' },
+    '09-25': { label: '中秋',   type: 'holiday' },
+    '10-01': { label: '国庆',   type: 'holiday' },
+    '10-08': { label: '寒露',   type: 'term' },
+    '10-23': { label: '霜降',   type: 'term' },
+    '11-07': { label: '立冬',   type: 'term' },
+    '11-22': { label: '小雪',   type: 'term' },
+    '12-07': { label: '大雪',   type: 'term' },
+    '12-22': { label: '冬至',   type: 'term' },
+    '01-01': { label: '元旦',   type: 'holiday' },
+    '01-05': { label: '小寒',   type: 'term' },
+    '01-20': { label: '大寒',   type: 'term' },
+  },
+};
+
 const BeanData = {
   // 教师信息
   teacher: {
     name: '紫薇老师',
     subject: '初中音乐',
     school: '豆沙中学',
-    semester: '2025-2026学年第一学期'
+    semester: SCHOOL_CALENDAR.name,
+    calendarId: SCHOOL_CALENDAR.id
   },
 
   // 班级数据
@@ -2026,37 +2129,11 @@ const BeanData = {
   // 课程表 - 周视图 [节次][星期] => {class, subject, type, room, note}
   // type: 'regular'(常规音乐课) | 'club'(社团校本课) | 'adjusted'(调课)
   schedule: {
-    // 节次定义
-    periods: [
-      { id: 1, name: '第一节', time: '08:00-08:45' },
-      { id: 2, name: '第二节', time: '08:55-09:40' },
-      { id: 3, name: '第三节', time: '10:00-10:45' },
-      { id: 4, name: '第四节', time: '10:55-11:40' },
-      { id: 5, name: '第五节', time: '13:30-14:15' },
-      { id: 6, name: '第六节', time: '14:25-15:10' },
-      { id: 7, name: '第七节', time: '15:20-16:05' },
-      { id: 8, name: '第八节', time: '16:15-17:00' },
-    ],
-    days: ['周一', '周二', '周三', '周四', '周五'],
-    // grid[星期1-5][节次1-8]
-    grid: {
-      '1_1': { class: '七(1)班', subject: '唱歌课：茉莉花', type: 'regular', room: '音乐教室1', note: '需要钢琴、曲谱' },
-      '1_2': { class: '七(2)班', subject: '乐理基础：音程', type: 'regular', room: '音乐教室1', note: '' },
-      '1_5': { class: '合唱社', subject: '社团排练：送别', type: 'club', room: '合唱排练厅', note: '带分声部谱' },
-      '2_3': { class: '八(1)班', subject: '欣赏课：春江花月夜', type: 'regular', room: '音乐教室1', note: '音响设备' },
-      '2_4': { class: '八(2)班', subject: '唱歌课：我和我的祖国', type: 'regular', room: '音乐教室1', note: '' },
-      '2_6': { class: '七(1)班', subject: '唱歌课：茉莉花', type: 'regular', room: '音乐教室1', note: '复习上节' },
-      '3_1': { class: '九(1)班', subject: '欣赏课：命运交响曲', type: 'regular', room: '音乐教室2', note: '' },
-      '3_2': { class: '九(2)班', subject: '唱歌课：橄榄树', type: 'regular', room: '音乐教室2', note: '' },
-      '3_5': { class: '合唱社', subject: '社团排练：送别', type: 'club', room: '合唱排练厅', note: '' },
-      '4_2': { class: '七(3)班', subject: '乐理基础：节奏', type: 'regular', room: '音乐教室1', note: '打击乐器' },
-      '4_3': { class: '八(3)班', subject: '唱歌课：在希望的田野上', type: 'regular', room: '音乐教室1', note: '' },
-      '4_6': { class: '八(1)班', subject: '唱歌课：我和我的祖国', type: 'regular', room: '音乐教室1', note: '调课补上', type2: 'adjusted' },
-      '5_1': { class: '七(1)班', subject: '乐理基础：音程', type: 'regular', room: '音乐教室1', note: '' },
-      '5_3': { class: '八(2)班', subject: '欣赏课：二泉映月', type: 'regular', room: '音乐教室2', note: '二胡音频' },
-      '5_4': { class: '九(1)班', subject: '唱歌课：橄榄树', type: 'regular', room: '音乐教室2', note: '' },
-      '5_5': { class: '合唱社', subject: '社团排练：半个月亮爬上来', type: 'club', room: '合唱排练厅', note: '多声部' },
-    }
+    v: DEFAULT_SCHEDULE.v,
+    periods: JSON.parse(JSON.stringify(DEFAULT_SCHEDULE.periods)),
+    days: [... DEFAULT_SCHEDULE.days],
+    breaks: JSON.parse(JSON.stringify(DEFAULT_SCHEDULE.breaks)),
+    grid: JSON.parse(JSON.stringify(DEFAULT_SCHEDULE.grid)),
   },
 
   // 学生名单 (按班级)
@@ -2628,6 +2705,90 @@ const BeanData = {
     }
   },
 
+  // ===== 工作日历工具 =====
+
+  /** 'YYYY-MM-DD' -> Date（本地时区） */
+  parseDate(s) {
+    const p = String(s).split('-').map(Number);
+    return new Date(p[0], p[1] - 1, p[2]);
+  },
+
+  /** 取当天零点的时间戳（避开夏令时/时区误差） */
+  _dayStamp(d) {
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  },
+
+  /**
+   * 某日期在学期中的位置
+   * @returns {{inTerm:boolean, week:number, label:string, desc:string}}
+   *   week=0 表示准备周；inTerm=false 表示假期中
+   */
+  getWeekInfo(date) {
+    const d = (date instanceof Date) ? date : this.parseDate(date);
+    const t = this._dayStamp(d);
+    const prep = this._dayStamp(this.parseDate(SCHOOL_CALENDAR.prepStart));
+    const w1 = this._dayStamp(this.parseDate(SCHOOL_CALENDAR.week1Start));
+    const end = this._dayStamp(this.parseDate(SCHOOL_CALENDAR.end));
+    const T = SCHOOL_CALENDAR.totalWeeks;
+    if (t < prep) {
+      return { inTerm: false, week: 0, label: '假期中', desc: '暑假，学期尚未开始' };
+    }
+    if (t < w1) {
+      return { inTerm: true, week: 0, label: '准备周', desc: '8/24–8/30 开学准备周' };
+    }
+    if (t > end) {
+      return { inTerm: false, week: T, label: '已放寒假', desc: '学期已结束，好好休息～' };
+    }
+    const wk = Math.floor((t - w1) / (7 * 86400000)) + 1;
+    return {
+      inTerm: true,
+      week: wk,
+      label: '第 ' + wk + ' 周',
+      desc: '学期第 ' + wk + ' / ' + T + ' 周',
+    };
+  },
+
+  /** 该月的周次覆盖范围描述 */
+  getMonthWeekRange(year, month) {
+    const mStart = new Date(year, month, 1);
+    const mEnd = new Date(year, month + 1, 0);
+    const prep = this.parseDate(SCHOOL_CALENDAR.prepStart);
+    const termEnd = this.parseDate(SCHOOL_CALENDAR.end);
+    // 与学期区间取交集
+    if (mEnd < prep || mStart > termEnd) return '本月不在学期内';
+    const s = mStart < prep ? prep : mStart;
+    const e = mEnd > termEnd ? termEnd : mEnd;
+    const wa = this.getWeekInfo(s);
+    const we = this.getWeekInfo(e);
+    const name = w => (w.week === 0 ? '准备周' : '第 ' + w.week + ' 周');
+    if (wa.week === we.week) return '本月：' + name(wa);
+    return '本月：' + name(wa) + ' ~ ' + name(we);
+  },
+
+  /** 取某天的校历事件（节日/节气），没有则返回 null */
+  getEvent(year, month, day) {
+    const key = String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+    const e = SCHOOL_CALENDAR.events[key];
+    if (!e) return null;
+    // 跨年校验：只在本学期区间内（2026-08-24 ~ 2027-01-31）生效
+    const t = this._dayStamp(new Date(year, month - 1, day));
+    const from = this._dayStamp(this.parseDate(SCHOOL_CALENDAR.prepStart));
+    const to = this._dayStamp(this.parseDate(SCHOOL_CALENDAR.end));
+    if (t < from || t > to) return null;
+    return e;
+  },
+
+  /** 某天（周一=1…周日=7）在课表里的安排 */
+  getDayCourses(dow) {
+    const list = [];
+    const periods = (this.schedule && this.schedule.periods) || [];
+    periods.forEach(p => {
+      const c = this.schedule.grid && this.schedule.grid[dow + '_' + p.id];
+      if (c) list.push({ period: p, cell: c });
+    });
+    return list;
+  },
+
   /**
    * 从 localStorage 恢复用户数据（页面加载时调用）
    * 仅在存在已保存数据时恢复，否则使用初始示例数据
@@ -2635,7 +2796,11 @@ const BeanData = {
   init() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return false;
+      if (!raw) {
+        // 首次安装：补齐 breaks 字段（如果默认 schedule 已有则无需操作）
+        if (!this.schedule.breaks) this.schedule.breaks = JSON.parse(JSON.stringify(DEFAULT_SCHEDULE.breaks));
+        return false;
+      }
       const saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object') return false;
 
@@ -2650,6 +2815,30 @@ const BeanData = {
         if (Array.isArray(saved.state.rollCallExclude)) this.state.rollCallExclude = saved.state.rollCallExclude;
       }
       if (saved._savedAt) this._lastSavedAt = new Date(saved._savedAt);
+
+      // 补齐 breaks 字段（老 v2 数据没有这个字段）
+      if (!Array.isArray(this.schedule.breaks)) {
+        this.schedule.breaks = JSON.parse(JSON.stringify(DEFAULT_SCHEDULE.breaks));
+      }
+
+      // 作息 + 课表升级检测：版本号不一致（含旧数据没 v 字段）则整体重置为最新版
+      if (this.schedule.v !== SCHEDULE_VERSION_TAG) {
+        this.schedule.v = DEFAULT_SCHEDULE.v;
+        this.schedule.periods = JSON.parse(JSON.stringify(DEFAULT_SCHEDULE.periods));
+        this.schedule.breaks = JSON.parse(JSON.stringify(DEFAULT_SCHEDULE.breaks));
+        this.schedule.grid = JSON.parse(JSON.stringify(DEFAULT_SCHEDULE.grid));
+        this.save(true);
+        console.info('[红小豆工作台] 已升级为最新作息 + 王紫薇老师课表 v' + SCHEDULE_VERSION_TAG);
+      }
+
+      // 工作日历升级：切换到 2026-2027 学年第一学期校历
+      if (this.teacher.calendarId !== SCHOOL_CALENDAR.id) {
+        this.teacher.calendarId = SCHOOL_CALENDAR.id;
+        this.teacher.semester = SCHOOL_CALENDAR.name;
+        this.save(true);
+        console.info('[红小豆工作台] 工作日历已升级为 ' + SCHOOL_CALENDAR.name);
+      }
+
       return true;
     } catch (e) {
       console.warn('[红小豆工作台] 数据恢复失败，使用初始数据:', e);
@@ -3731,7 +3920,6 @@ const Sidebar = {
       { id: 'score', label: '课堂积分', desc: '过程性评价·加减分', icon: 'trophy' },
     ]},
     { group: '备课教学', color: 'mint', items: [
-      { id: 'resources', label: '备课资源库', desc: '七-九年级课件曲谱', icon: 'book' },
       { id: 'execute', label: '课堂执行', desc: '课堂简案·随堂记录', icon: 'music' },
       { id: 'research', label: '教研工作', desc: '听课·集备·课题', icon: 'research' },
     ]},
@@ -3739,9 +3927,7 @@ const Sidebar = {
       { id: 'activities', label: '学生活动管理', desc: '社团·班班有歌声', icon: 'activity' },
     ]},
     { group: '文档文件', color: 'orange', items: [
-      { id: 'files', label: '我的文件库', desc: '文件上传管理', icon: 'folder' },
       { id: 'todo', label: '待办&日程日历', desc: '月历·到期提醒', icon: 'todo' },
-      { id: 'favorites', label: '我的收藏', desc: '红小豆比心收藏', icon: 'star' },
     ]},
     { group: '系统', color: 'gray', items: [
       { id: 'settings', label: '设置', desc: '布局·标签·积分规则', icon: 'settings' },
@@ -4227,7 +4413,7 @@ const PageHome = {
               { label: '座位表', icon: 'seat', view: 'seating', color: 'mint', bean: 'think' },
               { label: '点名器', icon: 'dice', view: 'rollcall', color: 'bean-red', bean: 'cheer' },
               { label: '课堂积分', icon: 'trophy', view: 'score', color: 'yellow', bean: 'happy' },
-              { label: '备课库', icon: 'book', view: 'resources', color: 'mint', bean: 'idle' },
+              { label: '教研工作', icon: 'research', view: 'research', color: 'mint', bean: 'idle' },
             ].map(t => {
               const bg = t.color === 'bean-red' ? 'var(--bean-red-pale)' : t.color === 'yellow' ? 'var(--milk-yellow-light)' : 'var(--mint-green-light)';
               const bd = t.color === 'bean-red' ? 'var(--bean-red-light)' : t.color === 'yellow' ? 'var(--milk-yellow)' : 'var(--mint-green)';
@@ -4399,36 +4585,11 @@ const PageToday = {
         </div>
       </div>
 
-      <!-- 课件音频快速访问（真实资源库数据） -->
-      <div class="card" style="margin-top:16px">
-        ${BeanUtil.cornerSticker('tl','boba')}
-        <div class="card-header">
-          <div class="card-title">${BeanIcons.music} 课件音频快速访问</div>
-          <span class="tag tag-red">${PageToday.recentFiles().length}个</span>
-        </div>
-        ${PageToday.recentFiles().length > 0 ? `
-        <div class="grid-3">
-          ${PageToday.recentFiles().map(f => {
-            const fi = BeanUtil.fileTypeIcon(f.type);
-            const canPlay = f.type === 'audio' && f.kind === 'binary';
-            return `
-              <div style="display:flex;align-items:center;gap:10px;padding:12px;background:var(--cream-bg);border-radius:12px;border:2px solid var(--stroke-light);cursor:pointer;transition:all 0.2s" onmouseover="this.style.borderColor='var(--bean-red)';this.style.transform='translateY(-2px)'" onmouseout="this.style.borderColor='var(--stroke-light)';this.style.transform='translateY(0)'">
-                <div style="width:40px;height:40px;border-radius:10px;background:${fi.color}20;display:flex;align-items:center;justify-content:center;color:${fi.color};flex-shrink:0">
-                  ${fi.icon}
-                </div>
-                <div style="flex:1;min-width:0">
-                  <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${f.name}">${f.name}</div>
-                  <div style="font-size:10px;color:var(--text-tertiary)">${f.grade} · ${f.size}</div>
-                </div>
-                ${canPlay ? `<button class="btn btn-icon btn-sm" style="background:var(--bean-red);color:white;border-color:var(--bean-red-deep)" title="播放" onclick="event.stopPropagation();PageToday.playFile('${f.grade}','${f.id}')">${BeanIcons.play}</button>` : ''}
-              </div>`;
-          }).join('')}
-        </div>` : BeanUtil.emptyState('备课资源库还没有文件，去「备课资源库」上传课件和音频吧～', 'idle')}
-      </div>
     </div>`;
   },
 
-  /** 资源库全部文件的扁平列表（按日期倒序，取前6） */
+  /** 【暂未使用·备用】资源库全部文件的扁平列表（按日期倒序，取前6）
+   *  曾用于「课件音频快速访问」板块，如需恢复在 render() 末尾加回卡片即可 */
   recentFiles() {
     const list = [];
     Object.keys(BeanData.resources).forEach(g => {
@@ -4438,7 +4599,7 @@ const PageToday = {
     return list.slice(0, 6);
   },
 
-  /** 快速播放资源库音频（本机 IndexedDB） */
+  /** 【暂未使用·备用】快速播放资源库音频（本机 IndexedDB） */
   async playFile(grade, id) {
     const r = (BeanData.resources[grade] || []).find(x => x.id === id);
     if (!r) return;
@@ -4552,8 +4713,31 @@ const PageSchedule = {
     </div>`;
   },
 
+  /** 下午第一节的索引（第一个上课时间 >= 13:00 的节次），没有则返回 -1 */
+  afternoonIndex(periods) {
+    for (let i = 0; i < periods.length; i++) {
+      const hh = parseInt(String(periods[i].time || '').slice(0, 2), 10);
+      if (!isNaN(hh) && hh >= 13) return i;
+    }
+    return -1;
+  },
+
+  /** 上下午之间的留白分隔行（高度很小，只做视觉分界） */
+  splitRowHtml(colspan) {
+    return `<tr>
+      <td colspan="${colspan}" style="height:20px;padding:0;border-radius:8px;background:linear-gradient(90deg,transparent,var(--bean-red-pale),transparent)">
+        <div style="display:flex;align-items:center;gap:8px;height:20px">
+          <div style="flex:1;height:1px;background:var(--bean-red-light)"></div>
+          <span style="font-size:10px;color:var(--text-tertiary);letter-spacing:1px;white-space:nowrap">☀ 午休 · 下午</span>
+          <div style="flex:1;height:1px;background:var(--bean-red-light)"></div>
+        </div>
+      </td>
+    </tr>`;
+  },
+
   renderWeek() {
     const { periods, days, grid } = BeanData.schedule;
+    const splitAt = this.afternoonIndex(periods); // 第四节与第五节之间
     let html = `<div class="card" style="overflow:auto">${BeanUtil.cornerSticker('tl','note')}`;
     html += `<table style="width:100%;border-collapse:separate;border-spacing:4px"><thead><tr>`;
     html += `<th style="width:80px;background:var(--bean-red-pale);color:var(--bean-red-deep);padding:8px;border-radius:10px;font-size:12px">节次</th>`;
@@ -4564,8 +4748,9 @@ const PageSchedule = {
     html += `</tr></thead><tbody>`;
 
     periods.forEach((p, pi) => {
+      if (pi === splitAt) html += this.splitRowHtml(days.length + 1);
       html += `<tr>`;
-      html += `<td style="background:var(--cream-bg);padding:8px;border-radius:10px;text-align:center;font-size:11px;border:1.5px solid var(--stroke-light);cursor:pointer;transition:all 0.2s" title="点击编辑作息时间" onmouseover="this.style.borderColor='var(--bean-red)'" onmouseout="this.style.borderColor='var(--stroke-light)'" onclick="PageSchedule.showEditPeriods()"><div style="font-weight:700;color:var(--bean-red-deep)">${p.name} <span style="font-size:9px;opacity:0.6">✏️</span></div><div style="color:var(--text-tertiary);font-size:10px">${p.time}</div></td>`;
+      html += `<td style="background:var(--cream-bg);padding:6px;border-radius:10px;text-align:center;font-size:11px;border:1.5px solid var(--stroke-light);cursor:pointer;transition:all 0.2s;height:64px;vertical-align:middle;width:80px" title="点击编辑作息时间" onmouseover="this.style.borderColor='var(--bean-red)'" onmouseout="this.style.borderColor='var(--stroke-light)'" onclick="PageSchedule.showEditPeriods()"><div style="font-weight:700;color:var(--bean-red-deep)">${p.name} <span style="font-size:9px;opacity:0.6">✏️</span></div><div style="color:var(--text-tertiary);font-size:10px">${p.time}</div></td>`;
       days.forEach((d, di) => {
         const key = `${di+1}_${p.id}`;
         const cell = grid[key];
@@ -4575,9 +4760,9 @@ const PageSchedule = {
           const bg = isAdj ? 'var(--taro-purple-light)' : isClub ? 'var(--milk-yellow-light)' : 'var(--bean-red-pale)';
           const bd = isAdj ? 'var(--taro-purple)' : isClub ? 'var(--milk-yellow)' : 'var(--bean-red-light)';
           const tc = isAdj ? '#6B5B8C' : isClub ? '#8C7A1E' : 'var(--bean-red-deep)';
-          html += `<td style="background:${bg};border:2px solid ${bd};border-radius:12px;padding:8px;cursor:grab;transition:all 0.2s;position:relative" 
-            onmouseover="this.style.transform='scale(1.03)';this.style.borderColor='var(--bean-red)'" 
-            onmouseout="if(!this.classList.contains('drag-over')){this.style.transform='scale(1)';this.style.borderColor='${bd}'}" 
+          html += `<td style="background:${bg};border:2px solid ${bd};border-radius:12px;padding:6px 8px;cursor:grab;transition:all 0.2s;position:relative;height:64px;overflow:hidden;vertical-align:middle"
+            onmouseover="this.style.transform='scale(1.03)';this.style.borderColor='var(--bean-red)'"
+            onmouseout="if(!this.classList.contains('drag-over')){this.style.transform='scale(1)';this.style.borderColor='${bd}'}"
             onclick="PageSchedule.showCellDetail('${key}')"
             draggable="true"
             ondragstart="PageSchedule.onDragStart(event,'${key}')"
@@ -4585,15 +4770,15 @@ const PageSchedule = {
             ondragleave="this.classList.remove('drag-over');this.style.background='${bg}';this.style.borderColor='${bd}'"
             ondrop="PageSchedule.onDrop(event,'${key}')"
             ondragend="PageSchedule.onDragEnd(event)">
-            <div style="font-weight:700;font-size:12px;color:${tc};margin-bottom:2px">${cell.class}</div>
-            <div style="font-size:11px;color:var(--text-primary)">${cell.subject}</div>
-            ${cell.note ? `<div style="font-size:10px;color:var(--text-tertiary);margin-top:2px">🎒 ${cell.note}</div>` : ''}
+            <div style="font-weight:700;font-size:12px;color:${tc};margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cell.class}</div>
+            <div style="font-size:11px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cell.subject}</div>
+            ${cell.note ? `<div style="font-size:10px;color:var(--text-tertiary);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🎒 ${cell.note}</div>` : ''}
             ${isAdj ? '<div style="font-size:10px;color:#6B5B8C;margin-top:2px">🔄 调课</div>' : ''}
             <div style="position:absolute;top:2px;right:4px;font-size:9px;color:var(--text-tertiary);opacity:0.5;cursor:grab">⋮⋮</div>
           </td>`;
         } else {
-          html += `<td style="background:var(--cream-bg);border:1.5px dashed var(--stroke-light);border-radius:12px;padding:8px;text-align:center;transition:all 0.2s" 
-            onmouseover="this.style.borderColor='var(--bean-red)';this.style.background='var(--bean-red-pale)'" 
+          html += `<td style="background:var(--cream-bg);border:1.5px dashed var(--stroke-light);border-radius:12px;padding:6px 8px;text-align:center;transition:all 0.2s;height:64px;overflow:hidden;vertical-align:middle"
+            onmouseover="this.style.borderColor='var(--bean-red)';this.style.background='var(--bean-red-pale)'"
             onmouseout="this.style.borderColor='var(--stroke-light)';this.style.background='var(--cream-bg)'"
             onclick="PageSchedule.showAddCourse('${key}')"
             ondragover="event.preventDefault();this.classList.add('drag-over');this.style.borderColor='var(--bean-red-deep)';this.style.background='var(--mint-green-light)'"
@@ -4634,7 +4819,18 @@ const PageSchedule = {
       html += BeanUtil.emptyState(`${dayName}没有课，可以歇一会儿~`, 'idle');
     } else {
       html += `<div style="display:flex;flex-direction:column;gap:12px">`;
+      let pmShown = false;
       dayCourses.forEach(c => {
+        const hh = parseInt(String(c.time || '').slice(0, 2), 10);
+        if (!pmShown && !isNaN(hh) && hh >= 13) {
+          pmShown = true;
+          html += `
+          <div style="display:flex;align-items:center;gap:8px;padding:0 4px">
+            <div style="flex:1;height:1px;background:var(--bean-red-light)"></div>
+            <span style="font-size:10px;color:var(--text-tertiary);letter-spacing:1px">☀ 午休 · 下午</span>
+            <div style="flex:1;height:1px;background:var(--bean-red-light)"></div>
+          </div>`;
+        }
         const isClub = c.type === 'club';
         const bg = isClub ? 'var(--milk-yellow-light)' : 'var(--bean-red-pale)';
         const bd = isClub ? 'var(--milk-yellow)' : 'var(--bean-red-light)';
@@ -4664,9 +4860,16 @@ const PageSchedule = {
   // ===== 作息时间编辑（节次名称/时间可改、可增删节次） =====
   showEditPeriods() {
     const periods = BeanData.schedule.periods;
+    const breaks = BeanData.schedule.breaks || [];
     BeanUtil.modal(`
       <h3 style="color:var(--bean-red-deep);margin-bottom:4px">⏰ 编辑作息时间</h3>
       <div style="font-size:12px;color:var(--text-secondary);margin-bottom:14px">修改节次名称和上下课时间，保存后全工作台（课表/今日课程/日历）同步生效</div>
+      ${breaks.length ? `
+      <div style="background:var(--mint-green-light);border:1.5px solid var(--mint-green);border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:11px;color:#2F5F4A">
+        <div style="font-weight:700;margin-bottom:6px">🌿 课间眼保健操（不占正课节次）</div>
+        ${breaks.map(b => `<div style="display:flex;justify-content:space-between;padding:2px 0"><span>${b.label}</span><span style="font-variant-numeric:tabular-nums">${b.time}</span></div>`).join('')}
+      </div>
+      ` : ''}
       <div id="periodsEditor" style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;padding-right:4px">
         ${periods.map((p, i) => this.periodRowHtml(p, i + 1)).join('')}
       </div>
@@ -8143,6 +8346,7 @@ const PageTodo = {
               <button class="btn btn-sm btn-icon" onclick="PageTodo.nextMonth()">${BeanIcons.chevronRight}</button>
             </div>
           </div>
+          ${this.renderTermBanner()}
           ${this.renderCalendar()}
         </div>
 
@@ -8155,17 +8359,24 @@ const PageTodo = {
               <span class="tag tag-orange">${pending.length}待办</span>
             </div>
             <div style="display:flex;flex-direction:column;gap:8px;max-height:300px;overflow-y:auto">
-              ${pending.map(t => `
-                <div style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--cream-bg);border-radius:10px;border:1.5px solid ${t.priority === 'high' ? 'var(--warm-orange)' : 'var(--stroke-light)'}">
-                  <input type="checkbox" style="width:18px;height:18px;accent-color:var(--bean-red)" onchange="PageTodo.toggleTodo('${t.id}', this.checked)">
-                  <div style="flex:1">
-                    <div style="font-size:13px;font-weight:600">${t.title}</div>
-                    <div style="font-size:11px;color:var(--text-tertiary)">${t.date} · ${t.category}</div>
+              ${pending.length ? pending.map(t => `
+                <div class="todo-swipe" data-id="${t.id}">
+                  <div class="todo-swipe-body">
+                    <div style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--cream-bg);border-radius:10px;border:1.5px solid ${t.priority === 'high' ? 'var(--warm-orange)' : 'var(--stroke-light)'}">
+                      <input type="checkbox" style="width:18px;height:18px;accent-color:var(--bean-red)" onchange="PageTodo.toggleTodo('${t.id}', this.checked)">
+                      <div style="flex:1;min-width:0;cursor:pointer" title="点一下修改这条待办" onclick="PageTodo.showEdit('${t.id}')">
+                        <div style="font-size:13px;font-weight:600">${t.title}</div>
+                        <div style="font-size:11px;color:var(--text-tertiary)">${t.date} · ${t.category}</div>
+                      </div>
+                      ${BeanUtil.priorityTag(t.priority)}
+                      <button class="btn btn-sm btn-icon" title="修改这条待办" onclick="event.stopPropagation();PageTodo.showEdit('${t.id}')">${BeanIcons.edit}</button>
+                    </div>
                   </div>
-                  ${BeanUtil.priorityTag(t.priority)}
+                  <button class="todo-swipe-del" title="删除这条待办"><span class="todo-swipe-del-icon">🗑</span>删除</button>
                 </div>
-              `).join('')}
+              `).join('') : '<div style="font-size:12px;color:var(--text-tertiary);padding:8px">暂无待办，休息一下～</div>'}
             </div>
+            <div style="font-size:11px;color:var(--text-tertiary);margin-top:6px">💡 点待办或点 ✏️ 可修改 · 向左滑动可删除</div>
           </div>
 
           <!-- 已完成 -->
@@ -8175,16 +8386,22 @@ const PageTodo = {
               <span class="tag tag-mint">${done.length}项</span>
             </div>
             <div style="display:flex;flex-direction:column;gap:8px">
-              ${done.map(t => `
-                <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--mint-green-light);border-radius:10px;opacity:0.7">
-                  <input type="checkbox" checked style="width:18px;height:18px;accent-color:var(--bean-red)" onchange="PageTodo.toggleTodo('${t.id}', this.checked)">
-                  <div style="flex:1">
-                    <div style="font-size:13px;text-decoration:line-through">${t.title}</div>
-                    <div style="font-size:11px;color:var(--text-tertiary)">${t.date}</div>
+              ${done.length ? done.map(t => `
+                <div class="todo-swipe" data-id="${t.id}">
+                  <div class="todo-swipe-body">
+                    <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--mint-green-light);border-radius:10px;opacity:0.7">
+                      <input type="checkbox" checked style="width:18px;height:18px;accent-color:var(--bean-red)" onchange="PageTodo.toggleTodo('${t.id}', this.checked)">
+                      <div style="flex:1;min-width:0;cursor:pointer" title="点一下修改这条待办" onclick="PageTodo.showEdit('${t.id}')">
+                        <div style="font-size:13px;text-decoration:line-through">${t.title}</div>
+                        <div style="font-size:11px;color:var(--text-tertiary)">${t.date}</div>
+                      </div>
+                      ${BeanUtil.tag('完成', 'mint')}
+                      <button class="btn btn-sm btn-icon" title="修改这条待办" onclick="event.stopPropagation();PageTodo.showEdit('${t.id}')">${BeanIcons.edit}</button>
+                    </div>
                   </div>
-                  ${BeanUtil.tag('完成', 'mint')}
+                  <button class="todo-swipe-del" title="删除这条待办"><span class="todo-swipe-del-icon">🗑</span>删除</button>
                 </div>
-              `).join('')}
+              `).join('') : '<div style="font-size:12px;color:var(--text-tertiary);padding:8px">还没有完成的项目</div>'}
             </div>
           </div>
 
@@ -8204,6 +8421,39 @@ const PageTodo = {
     </div>`;
   },
 
+  /** 学期周次信息条 */
+  renderTermBanner() {
+    const today = new Date();
+    const now = BeanData.getWeekInfo(today);
+    const monthRange = BeanData.getMonthWeekRange(this.currentYear, this.currentMonth);
+    const pct = Math.max(0, Math.min(100, Math.round((now.week / SCHOOL_CALENDAR.totalWeeks) * 100)));
+    return `
+      <div style="margin:0 0 10px;padding:10px 12px;background:var(--bean-red-pale);border:1.5px solid var(--bean-red-light);border-radius:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div style="font-size:13px;font-weight:700;color:var(--bean-red-deep)">
+            📅 ${SCHOOL_CALENDAR.name}
+          </div>
+          <div style="font-size:12px;font-weight:700;color:var(--bean-red-deep)">
+            今天：${now.label}${now.inTerm ? (now.week > 0 ? '（' + now.desc + '）' : ' · ' + now.desc) : ''}
+          </div>
+        </div>
+        <div style="margin:7px 0 5px;height:7px;background:var(--cream-bg);border-radius:99px;overflow:hidden;border:1px solid var(--bean-red-light)">
+          <div style="height:100%;width:${pct}%;background:linear-gradient(90deg,var(--bean-red-light),var(--bean-red));border-radius:99px"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary)">
+          <span>${monthRange}</span>
+          <span>共 ${SCHOOL_CALENDAR.totalWeeks} 周 · 已过 ${pct}%</span>
+        </div>
+      </div>`;
+  },
+
+  /** 校历事件配色 */
+  eventStyle(type) {
+    if (type === 'holiday') return { bg: 'var(--bean-red-light)', fg: 'var(--bean-red-deep)', bd: 'var(--bean-red)' };
+    if (type === 'festival') return { bg: 'var(--warm-orange-light)', fg: '#B07028', bd: 'var(--warm-orange)' };
+    return { bg: 'var(--mint-green-light)', fg: '#3E7A57', bd: 'var(--mint-green)' };
+  },
+
   renderCalendar() {
     const year = this.currentYear;
     const month = this.currentMonth;
@@ -8213,13 +8463,20 @@ const PageTodo = {
     const isCurrentMonth = today.getFullYear() === year && today.getMonth() === month;
     const todayDate = isCurrentMonth ? today.getDate() : -1;
 
-    // 课程日期标记（模拟：每周一有课）
+    // 课程日期标记：按真实课表判断（周一=1 … 周五=5）
     const courseDates = [];
     for (let d = 1; d <= daysInMonth; d++) {
       const dow = new Date(year, month, d).getDay();
-      if (dow === 1 || dow === 2 || dow === 3 || dow === 4 || dow === 5) {
+      if (dow >= 1 && dow <= 5 && BeanData.getDayCourses(dow).length > 0) {
         courseDates.push(d);
       }
+    }
+
+    // 校历事件（节日 / 二十四节气）
+    const events = {};
+    for (let d = 1; d <= daysInMonth; d++) {
+      const e = BeanData.getEvent(year, month + 1, d);
+      if (e) events[d] = e;
     }
 
     // 待办日期
@@ -8251,12 +8508,19 @@ const PageTodo = {
           const isToday = dayCount === todayDate;
           const hasCourse = courseDates.includes(dayCount);
           const hasTodo = todoDates[dayCount];
-          const bg = isToday ? 'var(--bean-red)' : hasTodo ? 'var(--milk-yellow-light)' : hasCourse ? 'var(--bean-red-pale)' : 'var(--cream-bg)';
-          const tc = isToday ? 'white' : 'var(--text-primary)';
-          html += `<td style="background:${bg};border-radius:10px;padding:6px;text-align:center;min-height:48px;height:48px;vertical-align:top;cursor:pointer;border:1.5px solid ${isToday?'var(--bean-red-deep)':'var(--stroke-light)'}" onclick="PageTodo.showDate(${dayCount})">
-            <div style="font-size:12px;font-weight:${isToday?'800':'600'};color:${tc}">${dayCount}</div>
-            ${hasCourse && !isToday ? `<div style="font-size:9px;color:var(--bean-red)">🎵</div>` : ''}
-            ${hasTodo ? `<div style="font-size:9px;color:${isToday?'white':'#B07028'}">📌${hasTodo.length}</div>` : ''}
+          const ev = events[dayCount];
+          const es = ev ? this.eventStyle(ev.type) : null;
+          const bg = isToday ? 'var(--bean-red)'
+            : ev ? es.bg
+            : hasTodo ? 'var(--milk-yellow-light)'
+            : hasCourse ? 'var(--bean-red-pale)' : 'var(--cream-bg)';
+          const tc = isToday ? 'white' : ev ? es.fg : 'var(--text-primary)';
+          const bd = isToday ? 'var(--bean-red-deep)' : ev ? es.bd : 'var(--stroke-light)';
+          html += `<td style="background:${bg};border-radius:10px;padding:4px 3px;text-align:center;min-height:56px;height:56px;vertical-align:top;cursor:pointer;border:1.5px solid ${bd}" onclick="PageTodo.showDate(${dayCount})">
+            <div style="font-size:12px;font-weight:${isToday?'800':'700'};color:${tc};line-height:1.2">${dayCount}</div>
+            ${ev ? `<div style="font-size:9px;font-weight:700;color:${tc};line-height:1.2;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ev.label}</div>` : ''}
+            ${hasCourse && !isToday ? `<div style="font-size:9px;color:${ev?es.fg:'var(--bean-red)'};line-height:1.2">🎵</div>` : ''}
+            ${hasTodo ? `<div style="font-size:9px;color:${isToday?'white':'#B07028'};line-height:1.2">📌${hasTodo.length}</div>` : ''}
           </td>`;
           dayCount++;
         }
@@ -8266,10 +8530,13 @@ const PageTodo = {
     html += `</tbody></table>`;
 
     // 图例
-    html += `<div style="display:flex;gap:12px;margin-top:10px;font-size:11px;color:var(--text-secondary)">
+    html += `<div style="display:flex;gap:10px;margin-top:10px;font-size:11px;color:var(--text-secondary);flex-wrap:wrap">
       <span>🟥 今天</span>
       <span>🎵 有课</span>
       <span>📌 有待办</span>
+      <span><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--bean-red-light);border:1px solid var(--bean-red)"></span> 法定节日</span>
+      <span><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--warm-orange-light);border:1px solid var(--warm-orange)"></span> 纪念日</span>
+      <span><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--mint-green-light);border:1px solid var(--mint-green)"></span> 节气</span>
     </div>`;
     return html;
   },
@@ -8287,14 +8554,51 @@ const PageTodo = {
   },
 
   showDate(day) {
+    const y = this.currentYear, m = this.currentMonth + 1;
+    const date = new Date(y, this.currentMonth, day);
+    const weekName = '周' + '日一二三四五六'[date.getDay()];
+    const info = BeanData.getWeekInfo(date);
+    const ev = BeanData.getEvent(y, m, day);
+
+    const courses = (date.getDay() >= 1 && date.getDay() <= 5) ? BeanData.getDayCourses(date.getDay()) : [];
+    const todos = BeanData.todos.filter(t => {
+      const td = new Date(t.date);
+      return td.getFullYear() === y && td.getMonth() === this.currentMonth && td.getDate() === day;
+    });
+
+    let courseHtml = courses.length ? courses.map(c => `
+      <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--cream-bg);border-radius:9px;border-left:3px solid ${c.cell.type === 'regular' ? 'var(--bean-red)' : 'var(--milk-yellow)'}">
+        <span style="font-size:11px;color:var(--text-tertiary);min-width:38px">${c.period.name}</span>
+        <span style="font-size:12px;font-weight:600;flex:1">${c.cell.class}</span>
+        <span style="font-size:11px;color:var(--text-tertiary)">${c.cell.room || ''}</span>
+      </div>`).join('')
+      : '<div style="font-size:12px;color:var(--text-tertiary);padding:6px">这天没有排课，休息一下～</div>';
+
+    const todoHtml = todos.length ? todos.map(t => `
+      <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--milk-yellow-light);border-radius:9px;font-size:12px;cursor:pointer" title="点一下修改这条待办" onclick="BeanUtil.closeModal();PageTodo.showEdit('${t.id}')">
+        <span>${t.done ? '✅' : '⏳'}</span><span style="flex:1">${t.title}</span>${BeanUtil.priorityTag(t.priority)}${BeanIcons.edit}
+      </div>`).join('')
+      : '<div style="font-size:12px;color:var(--text-tertiary);padding:6px">这天没有待办</div>';
+
     BeanUtil.modal(`
-      <h3 style="color:var(--bean-red-deep);margin-bottom:12px">${this.currentYear}年${this.currentMonth+1}月${day}日</h3>
-      <div style="display:flex;flex-direction:column;gap:8px">
-        <div style="padding:10px;background:var(--bean-red-pale);border-radius:10px;font-size:13px">🎵 今日课程：七(1)班 第一节</div>
-        <div style="padding:10px;background:var(--milk-yellow-light);border-radius:10px;font-size:13px">📌 待办：准备课件</div>
+      <h3 style="color:var(--bean-red-deep);margin-bottom:6px">${y}年${m}月${day}日 ${weekName}</h3>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+        ${BeanUtil.tag(info.label, info.inTerm ? 'mint' : 'gray')}
+        ${info.inTerm && info.week > 0 ? BeanUtil.tag(info.desc, 'red') : ''}
+        ${ev ? BeanUtil.tag(ev.label, ev.type === 'holiday' ? 'red' : ev.type === 'festival' ? 'orange' : 'mint') : ''}
       </div>
-      <button class="btn btn-sm btn-primary" style="width:100%;margin-top:12px" onclick="BeanUtil.closeModal();PageTodo.showAdd()">新增待办</button>
-    `, { width: '360px' });
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--bean-red-deep);margin-bottom:5px">🎵 当日课程</div>
+          <div style="display:flex;flex-direction:column;gap:5px">${courseHtml}</div>
+        </div>
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--bean-red-deep);margin-bottom:5px">📌 待办</div>
+          <div style="display:flex;flex-direction:column;gap:5px">${todoHtml}</div>
+        </div>
+      </div>
+      <button class="btn btn-sm btn-primary" style="width:100%;margin-top:14px" onclick="BeanUtil.closeModal();PageTodo.showAdd()">新增待办</button>
+    `, { width: '400px' });
   },
 
   toggleTodo(id, checked) {
@@ -8307,38 +8611,178 @@ const PageTodo = {
     }
   },
 
-  showAdd() {
-    BeanUtil.modal(`
-      <h3 style="color:var(--bean-red-deep);margin-bottom:16px">➕ 新增待办</h3>
+  init() {
+    this.bindSwipe();
+  },
+
+  /** 绑定待办左滑删除手势（Pointer Events：触屏手指 + 桌面鼠标都支持） */
+  bindSwipe() {
+    const DEL_W = 78;   // 删除按钮宽度（与 CSS 保持一致）
+    const OPEN_AT = 40; // 松手后滑过这个距离就吸附打开
+
+    document.querySelectorAll('.todo-swipe').forEach(wrap => {
+      const body = wrap.querySelector('.todo-swipe-body');
+      const delBtn = wrap.querySelector('.todo-swipe-del');
+      if (!body) return;
+
+      let startX = 0;
+      let dx = 0;
+      let dragging = false;
+      let moved = false;
+
+      const setX = (x, animate) => {
+        body.classList.toggle('dragging', !animate);
+        body.style.transform = `translateX(${x}px)`;
+      };
+      const open = () => { setX(-DEL_W, true); body.dataset.open = '1'; };
+      const close = () => { setX(0, true); body.dataset.open = '0'; };
+
+      const onDown = (e) => {
+        // 忽略在删除按钮上的按下，避免手势与点击冲突
+        if (delBtn && (delBtn === e.target || delBtn.contains(e.target))) return;
+        dragging = true;
+        moved = false;
+        dx = 0;
+        startX = e.clientX;
+        try { wrap.setPointerCapture(e.pointerId); } catch (_) {}
+      };
+
+      const onMove = (e) => {
+        if (!dragging) return;
+        dx = e.clientX - startX;
+        if (Math.abs(dx) > 4) moved = true;
+        // 只允许向左滑，最多露出按钮再多一点（橡皮筋 20px）
+        const tx = Math.min(0, Math.max(-(DEL_W + 20), dx));
+        setX(tx, false);
+      };
+
+      const onUp = (ev) => {
+        if (!dragging) return;
+        dragging = false;
+        try { if (ev && ev.pointerId != null) wrap.releasePointerCapture(ev.pointerId); } catch (_) {}
+        const cur = parseFloat((body.style.transform.match(/-?[\d.]+/) || [0])[0]) || 0;
+        if (cur < -OPEN_AT) open(); else close();
+      };
+
+      // 滑动后抑制误点击（避免滑动时顺带勾了 checkbox）
+      const onClickCapture = (e) => {
+        if (moved) {
+          e.preventDefault();
+          e.stopPropagation();
+          moved = false;
+          close();
+        }
+      };
+
+      const delHandler = () => {
+        const id = wrap.dataset.id;
+        if (id) this.deleteTodo(id);
+      };
+
+      wrap.addEventListener('pointerdown', onDown);
+      wrap.addEventListener('pointermove', onMove);
+      wrap.addEventListener('pointerup', onUp);
+      wrap.addEventListener('pointercancel', onUp);
+      wrap.addEventListener('click', onClickCapture, true);
+      if (delBtn) delBtn.addEventListener('click', delHandler);
+    });
+  },
+
+  /** 删除一条待办 */
+  deleteTodo(id) {
+    const t = BeanData.todos.find(x => x.id === id);
+    const title = t ? t.title : '该待办';
+    const before = BeanData.todos.length;
+    BeanData.todos = BeanData.todos.filter(x => x.id !== id);
+    if (BeanData.todos.length === before) return;
+    BeanData.save(true); // ★ 删除待办立即持久化
+    BeanUtil.savedToast('已删除「' + title + '」');
+    Router.navigate('todo');
+  },
+
+  /** HTML 转义，避免标题里的引号破坏表单 */
+  _esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  },
+
+  /** 待办表单（新增 / 修改共用） */
+  todoFormHtml(t) {
+    const cur = t || {};
+    const cats = ['备课', '教研', '活动', '日常'];
+    const prios = [['low', '低优先级'], ['medium', '中优先级'], ['high', '高优先级']];
+    const today = new Date().toISOString().slice(0, 10);
+    return `
       <div style="display:flex;flex-direction:column;gap:10px">
         <div>
           <label style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;display:block">待办标题</label>
-          <input class="input" id="todoTitle" placeholder="如：准备七(1)班茉莉花课件">
+          <input class="input" id="todoTitle" value="${this._esc(cur.title)}" placeholder="如：准备七(1)班茉莉花课件">
         </div>
         <div>
           <label style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;display:block">截止日期</label>
-          <input class="input" id="todoDate" type="date" value="${new Date().toISOString().slice(0, 10)}">
+          <input class="input" id="todoDate" type="date" value="${this._esc(cur.date || today)}">
         </div>
         <div>
           <label style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;display:block">分类</label>
           <select class="select" id="todoCat">
-            <option>备课</option><option>教研</option><option>活动</option><option>日常</option>
+            ${cats.map(c => `<option${cur.category === c ? ' selected' : ''}>${c}</option>`).join('')}
           </select>
         </div>
         <div>
           <label style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;display:block">优先级</label>
           <select class="select" id="todoPriority">
-            <option value="low">低优先级</option>
-            <option value="medium" selected>中优先级</option>
-            <option value="high">高优先级</option>
+            ${prios.map(([v, l]) => `<option value="${v}"${(cur.priority || 'medium') === v ? ' selected' : ''}>${l}</option>`).join('')}
           </select>
         </div>
-      </div>
+      </div>`;
+  },
+
+  showAdd() {
+    BeanUtil.modal(`
+      <h3 style="color:var(--bean-red-deep);margin-bottom:16px">➕ 新增待办</h3>
+      ${this.todoFormHtml()}
       <div style="display:flex;gap:8px;margin-top:16px">
         <button class="btn btn-primary" style="flex:1" onclick="PageTodo.addTodo()">${BeanIcons.check} 添加待办</button>
         <button class="btn" onclick="BeanUtil.closeModal()">取消</button>
       </div>
     `, { width: '400px' });
+  },
+
+  /** 打开修改弹窗（预填当前内容） */
+  showEdit(id) {
+    const t = BeanData.todos.find(x => x.id === id);
+    if (!t) { BeanUtil.toast('找不到这条待办了', 'warn'); return; }
+    BeanUtil.modal(`
+      <h3 style="color:var(--bean-red-deep);margin-bottom:4px">✏️ 修改待办</h3>
+      <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:14px">改完点「保存修改」，会立刻存好</div>
+      ${this.todoFormHtml(t)}
+      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:var(--text-secondary);cursor:pointer">
+        <input type="checkbox" id="todoDone" style="width:16px;height:16px;accent-color:var(--bean-red)" ${t.done ? 'checked' : ''}>
+        标记为已完成
+      </label>
+      <div style="display:flex;gap:8px;margin-top:16px">
+        <button class="btn btn-primary" style="flex:1" onclick="PageTodo.updateTodo('${t.id}')">${BeanIcons.check} 保存修改</button>
+        <button class="btn" style="color:var(--bean-red-deep);border-color:var(--bean-red)" onclick="BeanUtil.closeModal();PageTodo.deleteTodo('${t.id}')">🗑 删除</button>
+        <button class="btn" onclick="BeanUtil.closeModal()">取消</button>
+      </div>
+    `, { width: '400px' });
+  },
+
+  /** 保存对某条待办的修改 */
+  updateTodo(id) {
+    const t = BeanData.todos.find(x => x.id === id);
+    if (!t) { BeanUtil.toast('找不到这条待办了', 'warn'); return; }
+    const title = (document.getElementById('todoTitle')?.value || '').trim();
+    if (!title) { BeanUtil.toast('请输入待办标题', 'warn'); return; }
+    t.title = title;
+    t.date = (document.getElementById('todoDate')?.value || '').trim() || t.date;
+    t.category = document.getElementById('todoCat')?.value || t.category;
+    t.priority = document.getElementById('todoPriority')?.value || t.priority;
+    t.done = !!(document.getElementById('todoDone')?.checked);
+    BeanData.save(true); // ★ 修改待办立即持久化
+    BeanUtil.closeModal();
+    BeanUtil.savedToast('已保存修改～');
+    Router.navigate('todo');
   },
 
   addTodo() {
@@ -8356,9 +8800,7 @@ const PageTodo = {
     BeanUtil.closeModal();
     BeanUtil.savedToast('搞定啦～待办已添加');
     Router.navigate('todo');
-  },
-
-  init() {}
+  }
 };
 
 // ========== 页面14：我的收藏 ==========
